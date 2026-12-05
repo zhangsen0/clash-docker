@@ -1,3 +1,16 @@
+# ============================================================
+# 线上生产配置副本（结构完全一致，仅订阅 URL 已脱敏）
+# 还原方法：把下面 4 个 provider 的 url 换成你自己的订阅地址即可
+# 上线路径：<宝塔编排项目>/config/config.yaml
+# 关键改动（相对早期版本）：
+#   1. tun.inet4-address + route-address 固定为 198.18.0.1/16（默认 /30 会导致
+#      fake-ip 池 198.18.0.1/16 里大部分地址不被 TUN 接管 → 全网断）
+#   2. dns.listen 改为 0.0.0.0:53（原 1053，需宿主机做端口重定向，已废弃）
+#   3. proxy-providers interval = 172800（2 天）；health-check 仍 300s
+#   4. rules 前面加 GEOSITE,gfw/google/youtube/... → PROXY（必须在 GEOIP,CN 之前，
+#      否则 gstatic 等解析到国内 CDN IP 时会命中 GEOIP,CN 走直连而被墙）
+# ============================================================
+
 mixed-port: 7890
 allow-lan: true
 mode: rule
@@ -12,6 +25,9 @@ tun:
   stack: system
   auto-route: true
   auto-detect-interface: true
+  inet4-address: 198.18.0.1/16
+  route-address:
+    - 198.18.0.0/16
   dns-hijack:
     - tcp://any:53
     - udp://any:53
@@ -22,9 +38,9 @@ tun:
 proxy-providers:
   provider1:
     type: http
-    url: "https://proxy.520215.xyz/sub?token=d662b808e0a23961eb81ce8d40647f4d&clash"
+    url: "https://proxy.520215.xyz/sub?token=<你的订阅token1>&clash"
     path: ./proxy_provider/p1.yaml
-    interval: 3600
+    interval: 172800
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
@@ -36,9 +52,9 @@ proxy-providers:
       additional-prefix: "[P1] "
   provider2:
     type: http
-    url: "https://cfnext.520215.xyz/a91c387a-5673-4d4c-a6f9-cdb0c366f774/sub"
+    url: "https://cfnext.520215.xyz/<你的订阅ID2>/sub"
     path: ./proxy_provider/p2.yaml
-    interval: 3600
+    interval: 172800
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
@@ -50,9 +66,9 @@ proxy-providers:
       additional-prefix: "[P2] "
   provider3:
     type: http
-    url: "https://vpn.520215.xyz/sub?token=7a60af3ee733f400a3c8a9d996752b7d&clash"
+    url: "https://vpn.520215.xyz/sub?token=<你的订阅token3>&clash"
     path: ./proxy_provider/p3.yaml
-    interval: 3600
+    interval: 172800
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
@@ -64,9 +80,9 @@ proxy-providers:
       additional-prefix: "[P3] "
   provider4:
     type: http
-    url: "https://dasho.xn--cp3a08l.com/api/v1/pq/aa265a261545bc0ddc1f250728cf13fc"
+    url: "https://dasho.xn--cp3a08l.com/api/v1/pq/<你的订阅ID4>"
     path: ./proxy_provider/p4.yaml
-    interval: 3600
+    interval: 172800
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
@@ -173,6 +189,29 @@ rules:
   - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
   - DOMAIN-SUFFIX,oraybox.com,DIRECT
   - DOMAIN-SUFFIX,oray.com,DIRECT
+  # ---- 被墙域名优先走代理（必须在 GEOIP,CN 之前）----
+  - GEOSITE,gfw,PROXY
+  - GEOSITE,google,PROXY
+  - GEOSITE,youtube,PROXY
+  - GEOSITE,telegram,PROXY
+  - GEOSITE,twitter,PROXY
+  - GEOSITE,facebook,PROXY
+  - GEOSITE,instagram,PROXY
+  - GEOSITE,netflix,PROXY
+  - GEOSITE,openai,PROXY
+  - DOMAIN-SUFFIX,google.com,PROXY
+  - DOMAIN-SUFFIX,googleapis.com,PROXY
+  - DOMAIN-SUFFIX,gstatic.com,PROXY
+  - DOMAIN-SUFFIX,googlevideo.com,PROXY
+  - DOMAIN-SUFFIX,ytimg.com,PROXY
+  - DOMAIN-SUFFIX,youtube.com,PROXY
+  - DOMAIN-SUFFIX,gmail.com,PROXY
+  - DOMAIN-SUFFIX,github.com,PROXY
+  - DOMAIN-SUFFIX,githubusercontent.com,PROXY
+  - DOMAIN-SUFFIX,openai.com,PROXY
+  - DOMAIN-SUFFIX,chatgpt.com,PROXY
+  - DOMAIN-SUFFIX,t.me,PROXY
+  - DOMAIN-SUFFIX,telegram.org,PROXY
   - GEOIP,CN,DIRECT
   - MATCH,PROXY
 
