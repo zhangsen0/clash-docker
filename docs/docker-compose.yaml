@@ -20,6 +20,7 @@ services:
       CLASH_PROXY_USERS_JSON: ${CLASH_PROXY_USERS_JSON:-}
     volumes:
       - ./config:/app/config
+      - ./config/dashboard:/root/.config/clash/dashboard
     entrypoint: ["/bin/sh", "/app/config/entrypoint.sh"]
     restart: unless-stopped
     logging:
