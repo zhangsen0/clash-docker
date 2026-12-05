@@ -1,0 +1,186 @@
+mixed-port: 7890
+allow-lan: true
+mode: rule
+log-level: info
+unified-delay: true
+tcp-concurrent: true
+bind-address: '*'
+
+# ========== TUN模式配置 - 透明代理 ==========
+tun:
+  enable: true
+  stack: system
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+    - tcp://any:53
+    - udp://any:53
+  device: utun
+  mtu: 1500
+
+# ========== 多订阅合并配置 ==========
+proxy-providers:
+  provider1:
+    type: http
+    url: "https://proxy.520215.xyz/sub?token=d662b808e0a23961eb81ce8d40647f4d&clash"
+    path: ./proxy_provider/p1.yaml
+    interval: 3600
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+      timeout: 5000
+      lazy: true
+      expected-status: 204
+    override:
+      additional-prefix: "[P1] "
+  provider2:
+    type: http
+    url: "https://cfnext.520215.xyz/a91c387a-5673-4d4c-a6f9-cdb0c366f774/sub"
+    path: ./proxy_provider/p2.yaml
+    interval: 3600
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+      timeout: 5000
+      lazy: true
+      expected-status: 204
+    override:
+      additional-prefix: "[P2] "
+  provider3:
+    type: http
+    url: "https://vpn.520215.xyz/sub?token=7a60af3ee733f400a3c8a9d996752b7d&clash"
+    path: ./proxy_provider/p3.yaml
+    interval: 3600
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+      timeout: 5000
+      lazy: true
+      expected-status: 204
+    override:
+      additional-prefix: "[P3] "
+  provider4:
+    type: http
+    url: "https://dasho.xn--cp3a08l.com/api/v1/pq/aa265a261545bc0ddc1f250728cf13fc"
+    path: ./proxy_provider/p4.yaml
+    interval: 3600
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+      timeout: 5000
+      lazy: true
+      expected-status: 204
+    override:
+      additional-prefix: "[P4] "
+
+# ========== 代理组配置 ==========
+proxy-groups:
+  - name: PROXY
+    type: fallback
+    proxies:
+      - AUTO-PROXY
+      - DIRECT
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    timeout: 5000
+    max-failed-times: 3
+    empty-fallback: DIRECT
+
+  - name: AUTO-PROXY
+    type: url-test
+    use:
+      - provider1
+      - provider2
+      - provider3
+      - provider4
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+    lazy: true
+    empty-fallback: DIRECT
+
+  - name: SELECT
+    type: select
+    use:
+      - provider1
+      - provider2
+      - provider3
+      - provider4
+    proxies:
+      - AUTO-PROXY
+      - DIRECT
+
+# ========== DNS配置 ==========
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - '*.localhost'
+    - '*.oraybox.com'
+    - 'pgybox.oray.com'
+    - '+.oray.com'
+  prefer-h3: false
+  use-hosts: true
+  use-system-hosts: true
+  respect-rules: true
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
+  fallback:
+    - tls://8.8.4.4
+    - tls://1.1.1.1
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    geosite:
+      - gfw
+    ipcidr:
+      - 240.0.0.0/4
+      - 0.0.0.0/32
+      - 127.0.0.1/32
+      - 100.64.0.0/10
+    domain:
+      - '+.google.com'
+      - '+.facebook.com'
+      - '+.youtube.com'
+  proxy-server-nameserver:
+    - https://doh.pub/dns-query
+  proxy-server-nameserver-policy:
+    '+.520215.xyz': '223.5.5.5'
+    '+.xn--cp3a08l.com': '223.5.5.5'
+
+# ========== 路由规则 ==========
+rules:
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN-SUFFIX,localhost,DIRECT
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,oraybox.com,DIRECT
+  - DOMAIN-SUFFIX,oray.com,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,PROXY
+
+# ========== 外部控制API ==========
+external-controller: 0.0.0.0:9090
+secret: ''
+
+# ========== 认证 ==========
+authentication:
+  - admin:admin123
+skip-auth-prefixes: []
