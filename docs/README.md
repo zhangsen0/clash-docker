@@ -15,7 +15,9 @@
 | [docker-compose.yaml](docker-compose.yaml) | 容器编排（host 网络 + TUN）|
 | [deploy.py](deploy.py) / [deploy_tun.py](deploy_tun.py) | 部署脚本 |
 
-## 快速访问
-- 管理面板：
-- 代理：
-- DNS： 或 
+## 快速访问（把 SERVER_IP 换成服务器对外地址）
+
+- 管理面板：`http://SERVER_IP:9090/ui/`
+- 代理（HTTP/SOCKS 混合）：`SERVER_IP:7890`
+- DNS：`SERVER_IP:53` 或 `SERVER_IP:1053`
+- Clash API：`http://SERVER_IP:9090/`
