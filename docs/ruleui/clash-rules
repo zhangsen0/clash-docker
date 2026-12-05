@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""clash-rules —— 容器内规则运维命令（不依赖宿主机，不使用 docker 命令）
+
+用法：
+  clash-rules                     规则集状态（条数 / 更新时间 / 规则总数）
+  clash-rules update [名字]       立即刷新规则集（全部或单个）
+  clash-rules check               校验运行中的配置语法
+  clash-rules reload              把挂载配置同步进去并热重载（204 成功，不断网）
+  clash-rules save                把当前规则集回写为挂载目录种子
+  clash-rules why <域名>          查该域名命中哪条规则、走的哪条链路
+  clash-rules custom              列出自定义规则（面板写入的）
+  clash-rules add <proxy|direct> <规则>
+  clash-rules del <proxy|direct> <规则>
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, "/app/config/ruleui")
+import server as R  # noqa: E402  复用后端的 API / 规则文件逻辑
+
+CONF_LIVE = os.path.join(R.HOME, "config.yaml")
+CONF_SEED = R.CONF
+CLASH = "/usr/local/bin/clash"
+
+
+def hr(title):
+    print("\n== %s ==" % title)
+
+
+def do_status():
+    st = R.state()
+    hr("规则集")
+    for p in st["providers"]:
+        mark = "★" if p["custom"] else " "
+        print("  %s %-14s %7d 条   %s" % (mark, p["name"], p["count"], p["updated"] or "-"))
+    print("  %-16s %7d 条" % ("规则总数", st["rulesTotal"]))
+    hr("自定义规则")
+    for t in ("proxy", "direct"):
+        rules = st["items"][t]
+        print("  %-6s %d 条（面板显示 %s）" % (t, len(rules), st["loaded"][t]))
+        for r in rules[:15]:
+            print("      -", r)
+        if len(rules) > 15:
+            print("      ... 其余 %d 条" % (len(rules) - 15))
+
+
+def do_update(only=""):
+    names = [only] if only else [p["name"] for p in R.provider_stats() if not p["custom"]]
+    if not names:
+        print("没有可更新的规则集")
+        return 1
+    bad = 0
+    for n in names:
+        ok = R.reload_provider(n)
+        print("  %-14s %s" % (n, "OK" if ok else "FAIL"))
+        bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
+def do_check():
+    out = subprocess.run([CLASH, "-t", "-d", R.HOME, "-f", CONF_LIVE],
+                         capture_output=True, text=True)
+    tail = (out.stdout or "") + (out.stderr or "")
+    print("\n".join(tail.strip().splitlines()[-6:]))
+    return 0 if out.returncode == 0 else 1
+
+
+def do_reload():
+    shutil.copyfile(CONF_SEED, CONF_LIVE)
+    code, body = R.api_call("/configs?force=true", method="PUT")
+    print("  热重载 HTTP %s %s" % (code, body.decode("utf-8", "replace")[:120]))
+    if code not in (200, 204):
+        print("  失败可回退：docker restart <容器>  （entrypoint 会重新投放配置）")
+        return 1
+    st = R.state()
+    print("  规则 %d 条 · 自定义 %d 条 · 订阅 %s" % (
+        st["rulesTotal"], st["counts"]["proxy"] + st["counts"]["direct"],
+        {p["name"]: p["count"] for p in st["providers"] if not p["custom"]}))
+    return 0
+
+
+def do_save():
+    n = 0
+    for f in sorted(os.listdir(os.path.join(R.HOME, "ruleset"))):
+        if not (f.endswith(".txt") or f.endswith(".yaml")):
+            continue
+        shutil.copyfile(os.path.join(R.HOME, "ruleset", f), os.path.join(R.SEED_DIR, f))
+        n += 1
+    print("  已回写 %d 个规则集文件到 %s" % (n, R.SEED_DIR))
+
+
+def do_why(dom):
+    if not dom:
+        print("用法: clash-rules why <域名>")
+        return 1
+    r = R.route_test(dom)
+    print("  域名  %s" % r["domain"])
+    print("  命中  %s %s" % (r["rule"] or "未捕获", r["payload"] or ""))
+    print("  链路  %s" % (" <- ".join(r["chains"]) if r["chains"] else "-"))
+    if r.get("note"):
+        print("  说明  %s" % r["note"])
+    return 0
+
+
+def do_add(target, rule):
+    t = target.lower()
+    if t not in R.TARGETS:
+        print("用法: clash-rules add <proxy|direct> <规则>")
+        return 1
+    n = R.normalize_rule(rule)
+    rules = R.load_rules(t)
+    if n in rules:
+        print("  已存在：", n)
+        return 0
+    rules.append(n)
+    ok = R.save_rules(t, rules)
+    print("  %s %s -> %s" % ("OK" if ok else "FAIL", t, n))
+    return 0 if ok else 1
+
+
+def do_del(target, rule):
+    t = target.lower()
+    if t not in R.TARGETS:
+        print("用法: clash-rules del <proxy|direct> <规则>")
+        return 1
+    rules = R.load_rules(t)
+    hit = [x for x in rules if x == rule or x.endswith("," + rule)]
+    if not hit:
+        print("  未找到：", rule)
+        return 1
+    for x in hit:
+        rules.remove(x)
+    ok = R.save_rules(t, rules)
+    print("  %s 删除 %d 条" % ("OK" if ok else "FAIL", len(hit)))
+    return 0 if ok else 1
+
+
+def main(argv):
+    if not argv:
+        return do_status()
+    cmd, args = argv[0], argv[1:]
+    if cmd in ("status", "list", "ls"):
+        return do_status()
+    if cmd == "update":
+        return do_update(args[0] if args else "")
+    if cmd == "check":
+        return do_check()
+    if cmd == "reload":
+        return do_reload()
+    if cmd == "save":
+        return do_save()
+    if cmd == "why":
+        return do_why(args[0] if args else "")
+    if cmd == "custom":
+        return do_status()
+    if cmd == "add":
+        return do_add(args[0] if args else "", args[1] if len(args) > 1 else "")
+    if cmd == "del":
+        return do_del(args[0] if args else "", args[1] if len(args) > 1 else "")
+    print(__doc__)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

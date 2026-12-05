@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>规则维护 · Clash</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --line:#e3e6eb; --fg:#1c1f23; --muted:#6b7280;
+    --accent:#2563eb; --accent-soft:#e8efff; --danger:#d92d20; --danger-soft:#fee4e2;
+    --ok:#12805c; --warn:#b54708; --radius:12px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1115; --card:#171a20; --line:#272c34; --fg:#e6e8ec; --muted:#98a2b3;
+      --accent:#60a5fa; --accent-soft:#1b2740; --danger:#ff7b72; --danger-soft:#3a1d1c;
+      --ok:#3ddc97; --warn:#f5a524;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:18px 16px 40px; background:var(--bg); color:var(--fg);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:860px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  h1{font-size:19px;margin:0;font-weight:600;letter-spacing:.2px}
+  .spacer{flex:1}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+    background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted);
+  }
+  .pill b{color:var(--fg);font-weight:600}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .dot.bad{background:var(--danger)}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px;margin-bottom:14px;
+  }
+  .card h2{font-size:13px;margin:0 0 12px;font-weight:600;color:var(--muted);letter-spacing:.6px;text-transform:uppercase}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input[type=text],textarea{
+    flex:1;min-width:200px;padding:10px 12px;border-radius:9px;border:1px solid var(--line);
+    background:var(--bg);color:var(--fg);font:inherit;outline:none;transition:border-color .15s;
+  }
+  input[type=text]:focus,textarea:focus{border-color:var(--accent)}
+  textarea{width:100%;min-height:120px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.7}
+  button{
+    padding:10px 16px;border-radius:9px;border:1px solid var(--line);background:var(--card);
+    color:var(--fg);font:inherit;font-weight:500;cursor:pointer;transition:all .15s;white-space:nowrap;
+  }
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.08);color:#fff}
+  button.ghost{background:transparent;color:var(--muted);padding:6px 10px;font-size:12px}
+  button.danger{color:var(--danger);border-color:transparent;background:transparent;padding:2px 8px;font-size:18px;line-height:1}
+  button.danger:hover{background:var(--danger-soft)}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.7}
+  .hint code{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:11.5px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:680px){.cols{grid-template-columns:1fr}}
+  .list{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+  .list li{
+    display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px dashed var(--line);
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;word-break:break-all;
+  }
+  .list li:last-child{border-bottom:0}
+  .list li span{flex:1}
+  .empty{color:var(--muted);font-size:12.5px;padding:10px 2px}
+  .tag{
+    font-family:inherit;font-size:11px;padding:1px 7px;border-radius:5px;white-space:nowrap;
+    background:var(--accent-soft);color:var(--accent);font-weight:600;
+  }
+  .tag.d{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+  .result{
+    margin-top:12px;padding:12px;border-radius:9px;background:var(--bg);border:1px solid var(--line);
+    font-size:13px;display:none;
+  }
+  .result.show{display:block}
+  .result .k{color:var(--muted);display:inline-block;min-width:64px}
+  .result b{font-weight:600}
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+    background:#111;color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;
+    transition:all .22s;z-index:99;max-width:90vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  #toast.err{background:var(--danger)}
+  #toast.ok{background:#12805c}
+  .back{font-size:12px;color:var(--muted);text-decoration:none}
+  .back:hover{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>规则维护</h1>
+    <span class="pill" id="p-status"><i class="dot" id="dot"></i><span id="stat">连接中…</span></span>
+    <span class="spacer"></span>
+    <button class="ghost" id="btn-refresh">刷新</button>
+    <a class="back" href="/ui/">← 返回面板</a>
+  </header>
+
+  <div class="card">
+    <h2>添加规则</h2>
+    <div class="row">
+      <input type="text" id="in-rule" placeholder="example.com  /  kw:关键词  /  1.2.3.0/24  /  直接写 DOMAIN-SUFFIX,xx.com">
+      <button class="primary" id="btn-proxy">走代理</button>
+      <button id="btn-direct">直连</button>
+    </div>
+    <div class="hint">
+      填域名即可，默认按 <code>DOMAIN-SUFFIX</code> 处理；<code>kw:xx</code> 关键词、<code>full:xx.com</code> 精确匹配、<code>CIDR</code> 自动加 <code>no-resolve</code>。
+      保存后只重载自定义规则集，<b>不改主配置、不断网</b>。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>分流检测</h2>
+    <div class="row">
+      <input type="text" id="in-test" placeholder="查一个域名现在命中哪条规则，比如 www.gstatic.com">
+      <button id="btn-test">检测</button>
+    </div>
+    <div class="result" id="test-out"></div>
+    <div class="hint">实际发起一次真实请求，从连接记录里读命中规则与出口链路（约 2–5 秒）。</div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <h2>自定义 · 走代理 <span class="tag" id="cnt-proxy">0</span></h2>
+      <ul class="list" id="list-proxy"><li class="empty">暂无</li></ul>
+    </div>
+    <div class="card">
+      <h2>自定义 · 直连 <span class="tag d" id="cnt-direct">0</span></h2>
+      <ul class="list" id="list-direct"><li class="empty">暂无</li></ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>规则集状态</h2>
+    <div id="providers" class="hint">加载中…</div>
+    <div class="hint" style="margin-top:12px">
+      自定义规则优先级：<b>直连规则集</b> 在最前（仅次于内网直连）→ <b>代理规则集</b> 在远程规则集之前 →
+      远程 <code>gfw/proxy</code> → 国内 <code>direct/GEOIP,CN</code> → 兜底 <code>MATCH,PROXY</code>。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>批量编辑 <button class="ghost" id="btn-toggle" style="float:right;margin-top:-6px">展开</button></h2>
+    <div id="bulk" style="display:none">
+      <div class="row" style="margin-bottom:8px">
+        <button class="ghost" id="bulk-p" style="color:var(--accent)">编辑代理规则</button>
+        <button class="ghost" id="bulk-d">编辑直连规则</button>
+        <span class="spacer"></span>
+        <button class="primary" id="btn-save-bulk">保存</button>
+      </div>
+      <textarea id="bulk-text" placeholder="一行一条规则"></textarea>
+      <div class="hint">保存会整段替换该侧规则；空行与 <code>#</code> 注释自动忽略，重复项自动去重。</div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var API = (location.port === "9097") ? "" : (location.protocol + "//" + location.hostname + ":9097");
+  var state = null, bulkTarget = "proxy";
+
+  function $(id){ return document.getElementById(id); }
+
+  function toast(msg, kind){
+    var t = $("toast");
+    t.textContent = msg;
+    t.className = "show " + (kind || "ok");
+    clearTimeout(t._tm);
+    t._tm = setTimeout(function(){ t.className = ""; }, 2600);
+  }
+
+  function api(path, opts){
+    opts = opts || {};
+    var init = { method: opts.method || "GET", cache: "no-store" };
+    if (opts.body){
+      init.method = "POST";
+      init.headers = { "Content-Type": "application/json" };
+      init.body = JSON.stringify(opts.body);
+    }
+    return fetch(API + path, init).then(function(r){
+      return r.text().then(function(txt){
+        var d;
+        try { d = JSON.parse(txt); } catch(e){ throw new Error("服务返回异常：" + txt.slice(0,120)); }
+        if (!d.ok) { throw new Error(d.error || ("HTTP " + r.status)); }
+        return d;
+      });
+    });
+  }
+
+  function shortName(r){
+    var i = r.indexOf(",");
+    return i < 0 ? r : r.slice(0, i);
+  }
+  function shortVal(r){
+    var i = r.indexOf(",");
+    return i < 0 ? "" : r.slice(i + 1).split(",")[0];
+  }
+
+  function renderList(target, rules){
+    var ul = $("list-" + target);
+    $("cnt-" + target).textContent = rules.length;
+    ul.innerHTML = "";
+    if (!rules.length){
+      ul.innerHTML = '<li class="empty">暂无（在这里添加会立刻生效）</li>';
+      return;
+    }
+    rules.forEach(function(r){
+      var li = document.createElement("li");
+      var b = document.createElement("span");
+      b.textContent = shortVal(r) || r;
+      b.title = r;
+      var tag = document.createElement("em");
+      tag.className = "tag" + (target === "direct" ? " d" : "");
+      tag.style.fontStyle = "normal";
+      tag.textContent = shortName(r);
+      var del = document.createElement("button");
+      del.className = "danger";
+      del.textContent = "×";
+      del.title = "删除";
+      del.onclick = function(){ removeRule(target, r); };
+      li.appendChild(b); li.appendChild(tag); li.appendChild(del);
+      ul.appendChild(li);
+    });
+  }
+
+  function render(d){
+    state = d;
+    renderList("proxy", d.items.proxy || []);
+    renderList("direct", d.items.direct || []);
+    $("stat").innerHTML = "规则总数 <b>" + d.rulesTotal + "</b> · 自定义 <b>" + (d.counts.proxy + d.counts.direct) + "</b>";
+    $("dot").className = "dot";
+    var rows = (d.providers || []).map(function(p){
+      var mark = p.custom ? "★ " : "";
+      return "<div>" + mark + "<b>" + p.name + "</b> · " + p.count + " 条" +
+             (p.updated ? " · " + p.updated : "") + "</div>";
+    });
+    $("providers").innerHTML = rows.join("") || "无规则集信息";
+    if (bulkOpen) fillBulk();
+  }
+
+  function load(){
+    return api("/api/state").then(render).catch(function(e){
+      $("stat").textContent = "后端未响应";
+      $("dot").className = "dot bad";
+      toast(e.message, "err");
+    });
+  }
+
+  function addRule(target, value){
+    if (!value){ toast("请先填内容", "err"); return; }
+    api("/api/add", { body: { target: target, rule: value } }).then(function(d){
+      $("in-rule").value = "";
+      render(d);
+      toast((d.dup ? "已存在：" : "已添加：") + d.rule, d.dup ? "ok" : "ok");
+    }).catch(function(e){ toast(e.message, "err"); });
+  }
+
+  function removeRule(target, rule){
+    if (!confirm("删除这条规则？\n" + rule)) return;
+    api("/api/remove", { body: { target: target, rule: rule } }).then(function(d){
+      render(d); toast("已删除");
+    }).catch(function(e){ toast(e.message, "err"); });
+  }
+
+  var bulkOpen = false;
+  function fillBulk(){
+    if (!state) return;
+    var rules = state.items[bulkTarget] || [];
+    $("bulk-text").value = rules.join("\n");
+  }
+
+  // 事件
+  $("btn-proxy").onclick = function(){ addRule("proxy", $("in-rule").value.trim()); };
+  $("btn-direct").onclick = function(){ addRule("direct", $("in-rule").value.trim()); };
+  $("in-rule").addEventListener("keydown", function(e){ if (e.key === "Enter") addRule("proxy", this.value.trim()); });
+  $("btn-refresh").onclick = function(){ load().then(function(){ toast("已刷新"); }); };
+
+  $("btn-test").onclick = function(){
+    var dom = $("in-test").value.trim();
+    if (!dom){ toast("请填域名", "err"); return; }
+    var out = $("test-out");
+    out.className = "result show";
+    out.innerHTML = "检测中…";
+    api("/api/test", { body: { domain: dom } }).then(function(d){
+      out.innerHTML =
+        '<div><span class="k">域名</span><b>' + d.domain + '</b></div>' +
+        '<div><span class="k">命中</span><b>' + (d.rule || "未捕获") + (d.payload ? " · " + d.payload : "") + '</b></div>' +
+        '<div><span class="k">链路</span>' + (d.chains && d.chains.length ? d.chains.join(" ← ") : "—") + '</div>' +
+        (d.note ? '<div class="hint">' + d.note + '</div>' : "");
+    }).catch(function(e){
+      out.innerHTML = '<span style="color:var(--danger)">' + e.message + '</span>';
+    });
+  };
+  $("in-test").addEventListener("keydown", function(e){ if (e.key === "Enter") $("btn-test").click(); });
+
+  $("btn-toggle").onclick = function(){
+    bulkOpen = !bulkOpen;
+    $("bulk").style.display = bulkOpen ? "block" : "none";
+    this.textContent = bulkOpen ? "收起" : "展开";
+    if (bulkOpen) fillBulk();
+  };
+  $("bulk-p").onclick = function(){ bulkTarget = "proxy"; fillBulk(); toast("当前：代理规则"); };
+  $("bulk-d").onclick = function(){ bulkTarget = "direct"; fillBulk(); toast("当前：直连规则"); };
+  $("btn-save-bulk").onclick = function(){
+    api("/api/replace", { body: { target: bulkTarget, rules: $("bulk-text").value } }).then(function(d){
+      render(d); toast("已保存 " + (bulkTarget === "proxy" ? "代理" : "直连") + " " + d.rules.length + " 条");
+    }).catch(function(e){ toast(e.message, "err"); });
+  };
+
+  load();
+  setInterval(function(){ if (!document.hidden) load(); }, 30000);
+})();
+</script>
+</body>
+</html>

@@ -1,14 +1,21 @@
 # ============================================================
 # 线上生产配置副本（结构完全一致，仅订阅 URL 已脱敏）
-# 还原方法：把下面 4 个 provider 的 url 换成你自己的订阅地址即可
+# 还原方法：把下面 4 个 proxy-provider 的 url 换成你自己的订阅地址即可
 # 上线路径：<宝塔编排项目>/config/config.yaml
 # 关键改动（相对早期版本）：
 #   1. tun.inet4-address + route-address 固定为 198.18.0.1/16（默认 /30 会导致
 #      fake-ip 池 198.18.0.1/16 里大部分地址不被 TUN 接管 → 全网断）
 #   2. dns.listen 改为 0.0.0.0:53（原 1053，需宿主机做端口重定向，已废弃）
 #   3. proxy-providers interval = 172800（2 天）；health-check 仍 300s
-#   4. rules 前面加 GEOSITE,gfw/google/youtube/... → PROXY（必须在 GEOIP,CN 之前，
-#      否则 gstatic 等解析到国内 CDN IP 时会命中 GEOIP,CN 走直连而被墙）
+#   4. 规则分三层：内网直连 → 代理优先(远程规则集+GEOSITE+自定义) → 国内直连
+#      「代理优先」必须早于 RULE-SET,direct 与 GEOIP,CN，否则 gstatic 这类
+#      解析到国内 CDN IP 的域名会被判直连而打不开
+#   5. rule-providers 走 Loyalsoldier/clash-rules，interval 86400（24h 自动更新）
+#      规则集文件路径是容器内相对路径 ./ruleset/（mihomo 有 SAFE_PATHS 白名单，
+#      写到 /app/config 下会报 "path is not subpath of home directory"）
+#   6. custom-proxy / custom-direct 是 type: file 的自定义规则集，由面板「规则维护」
+#      页面（:9090/ui/rules.html，后端 :9097）写入；改完只重载这两个集，不动本文件
+#      custom-direct 必须在 private 之前，custom-proxy 必须在 gfw 之前
 # ============================================================
 
 mixed-port: 7890
@@ -92,6 +99,53 @@ proxy-providers:
       expected-status: 204
     override:
       additional-prefix: "[P4] "
+
+# ========== 远程规则集（自动维护）==========
+# 来源：Loyalsoldier/clash-rules（GitHub Actions 每日构建），经 jsDelivr 分发
+# 设计：种子文件存在挂载目录 config/ruleset/，entrypoint 启动时投放；断网或源故障沿用旧副本
+# 手动刷新：clash-rules update   /  查看状态：clash-rules list
+rule-providers:
+  private:
+    type: http
+    behavior: domain
+    format: yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/private.txt"
+    path: ./ruleset/private.txt
+    interval: 86400
+  gfw:
+    type: http
+    behavior: domain
+    format: yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt"
+    path: ./ruleset/gfw.txt
+    interval: 86400
+  proxy:
+    type: http
+    behavior: domain
+    format: yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt"
+    path: ./ruleset/proxy.txt
+    interval: 86400
+  direct:
+    type: http
+    behavior: domain
+    format: yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt"
+    path: ./ruleset/direct.txt
+    interval: 86400
+
+  # ---- 面板「规则维护」写入的自定义规则（type: file）----
+  # 改完只重载本集，不动主配置，语法问题影响不到其他规则
+  custom-proxy:
+    type: file
+    behavior: classical
+    format: yaml
+    path: ./ruleset/custom-proxy.yaml
+  custom-direct:
+    type: file
+    behavior: classical
+    format: yaml
+    path: ./ruleset/custom-direct.yaml
 
 # ========== 代理组配置 ==========
 proxy-groups:
@@ -178,7 +232,12 @@ dns:
     '+.xn--cp3a08l.com': '223.5.5.5'
 
 # ========== 路由规则 ==========
+# 顺序铁律（改动务必守这三条）：
+#   1. 内网/本机直连放最前
+#   2. 所有"要走代理"的判定必须早于 RULE-SET,direct 与 GEOIP,CN
+#   3. MATCH,PROXY 永远最后一行
 rules:
+  # ---- 1) 局域网 / 本机 ----
   - DOMAIN-SUFFIX,local,DIRECT
   - DOMAIN-SUFFIX,lan,DIRECT
   - DOMAIN-SUFFIX,localhost,DIRECT
@@ -189,8 +248,14 @@ rules:
   - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
   - DOMAIN-SUFFIX,oraybox.com,DIRECT
   - DOMAIN-SUFFIX,oray.com,DIRECT
-  # ---- 被墙域名优先走代理（必须在 GEOIP,CN 之前）----
-  - GEOSITE,gfw,PROXY
+  - RULE-SET,custom-direct,DIRECT          # 面板自定义直连（仅次于内网）
+  - RULE-SET,private,DIRECT            # 远程 133 条：路由器厂商域名 / 反查域
+
+  # ---- 2) 代理优先（关键区，勿下沉到 direct 之后）----
+  - RULE-SET,custom-proxy,PROXY            # 面板自定义代理（优先于远程规则集）
+  - RULE-SET,gfw,PROXY                # 远程 4488 条：GFW 域名
+  - RULE-SET,proxy,PROXY              # 远程 27300 条：常用需代理域名
+  - GEOSITE,gfw,PROXY                 # 本地 geosite 兜底（4434 条）
   - GEOSITE,google,PROXY
   - GEOSITE,youtube,PROXY
   - GEOSITE,telegram,PROXY
@@ -199,6 +264,7 @@ rules:
   - GEOSITE,instagram,PROXY
   - GEOSITE,netflix,PROXY
   - GEOSITE,openai,PROXY
+  # 自定义补充：防止解析到国内 CDN IP 时被 GEOIP,CN 抢走
   - DOMAIN-SUFFIX,google.com,PROXY
   - DOMAIN-SUFFIX,googleapis.com,PROXY
   - DOMAIN-SUFFIX,gstatic.com,PROXY
@@ -212,6 +278,9 @@ rules:
   - DOMAIN-SUFFIX,chatgpt.com,PROXY
   - DOMAIN-SUFFIX,t.me,PROXY
   - DOMAIN-SUFFIX,telegram.org,PROXY
+
+  # ---- 3) 国内直连 ----
+  - RULE-SET,direct,DIRECT            # 远程 110166 条：国内域名
   - GEOIP,CN,DIRECT
   - MATCH,PROXY
 
