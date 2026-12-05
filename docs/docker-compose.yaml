@@ -1,0 +1,29 @@
+services:
+  clash:
+    image: hhk0571/clash-for-linux:latest
+    network_mode: host
+    pid: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: Asia/Shanghai
+      CLASH_API_SECRET: ${CLASH_API_SECRET:-}
+      CLASH_HTTP_PORT: ${CLASH_HTTP_PORT:-0}
+      CLASH_SOCKS_PORT: ${CLASH_SOCKS_PORT:-0}
+      CLASH_MIXED_PORT: ${CLASH_MIXED_PORT:-7890}
+      CLASH_EXTERNAL_CONTROLLER_PORT: ${CLASH_EXTERNAL_CONTROLLER_PORT:-9090}
+      CLASH_PROXY_USERNAME: ${CLASH_PROXY_USERNAME:-}
+      CLASH_PROXY_PASSWORD: ${CLASH_PROXY_PASSWORD:-}
+      CLASH_PROXY_USERS_JSON: ${CLASH_PROXY_USERS_JSON:-}
+    volumes:
+      - ./config:/app/config
+    entrypoint: ["/bin/sh", "/app/config/entrypoint.sh"]
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "1m"
+        max-file: "3"
